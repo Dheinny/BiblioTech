@@ -43,7 +43,7 @@ public class GlobalExceptionHandler {
 
     //4. Handles Not Allowed
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<ErrorResponse> handleConflictException(AccessDeniedException ex,
+    public ResponseEntity<ErrorResponse> handleDeniedException(AccessDeniedException ex,
                                                                  Locale locale) {
         return builtErrorResponseEntity(ex, HttpStatus.FORBIDDEN, locale);
     }

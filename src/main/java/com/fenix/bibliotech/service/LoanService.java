@@ -78,10 +78,11 @@ public class LoanService {
         loanRepository.save(loan);
 
         return LoanReturnResponseDTO.builder()
-                        .id(loan.getId()).bookTitle(loan.getBookLicense().getBook().getTitle())
-                        .loanDate(loan.getLoanDate())
-                        .dueDate(loan.getDueDate())
-                        .returnDate(loan.getReturnDate())
-                        .build();
+                .id(loan.getId())
+                .bookTitle(loan.getBookLicense().getBook().getTitle())
+                .loanDate(loan.getLoanDate())
+                .dueDate(loan.getDueDate())
+                .returnDate(loan.getReturnDate())
+                .build();
     }
 }

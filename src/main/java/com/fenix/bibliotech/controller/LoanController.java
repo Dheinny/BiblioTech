@@ -1,18 +1,19 @@
 package com.fenix.bibliotech.controller;
 
+import com.fenix.bibliotech.domain.helper.CustomerIdentifier;
 import com.fenix.bibliotech.dto.request.LoanRequestDTO;
+import com.fenix.bibliotech.dto.request.LoanReturnRequestDTO;
 import com.fenix.bibliotech.dto.response.LoanResponseDTO;
+import com.fenix.bibliotech.dto.response.LoanReturnResponseDTO;
 import com.fenix.bibliotech.service.LoanService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
+import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
@@ -31,6 +32,16 @@ public class LoanController {
                 .toUri();
 
         return ResponseEntity.created(uri).body(loanResponse);
+    }
+
+    @PatchMapping("/{id}/return")
+    public ResponseEntity<LoanReturnResponseDTO> returnBook (@PathVariable("id") UUID loanId, @Valid @RequestBody LoanReturnRequestDTO returnRequest) {
+        UUID customerId = CustomerIdentifier.generateId(returnRequest.customerName());
+
+        LoanReturnResponseDTO returnResponse = loanService.returnBook(loanId, customerId)
+                .withCustomerName(returnRequest.customerName());
+
+        return ResponseEntity.ok(returnResponse);
     }
 }
 
