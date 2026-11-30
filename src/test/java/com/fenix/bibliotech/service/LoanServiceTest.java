@@ -5,8 +5,8 @@ import com.fenix.bibliotech.domain.model.BookLicense;
 import com.fenix.bibliotech.domain.model.Loan;
 import com.fenix.bibliotech.domain.policy.LoanPolicy;
 import com.fenix.bibliotech.dto.request.LoanRequestDTO;
+import com.fenix.bibliotech.dto.response.LoanCheckInResponseDTO;
 import com.fenix.bibliotech.dto.response.LoanResponseDTO;
-import com.fenix.bibliotech.dto.response.LoanReturnResponseDTO;
 import com.fenix.bibliotech.exception.AccessDeniedException;
 import com.fenix.bibliotech.exception.ResourceConflictException;
 import com.fenix.bibliotech.exception.ResourceNotFoundException;
@@ -166,42 +166,42 @@ public class LoanServiceTest {
 
     @Test
     @DisplayName("Deve lançar ResourceNotFoundException quando tentar devolver um empréstimo que não existe")
-    void shouldThrowExceptionWhenReturningNonExistentLoan() {
+    void shouldThrowExceptionWhenCheckingInNonExistentLoan() {
         // GIVEN
         UUID loanId = UUID.randomUUID();
         when(loanRepository.findById(loanId))
                 .thenReturn(Optional.empty());
 
         // WHEN & THEN
-        assertThatThrownBy(() -> loanService.returnBook(loanId, UUID.randomUUID()))
+        assertThatThrownBy(() -> loanService.checkInBook(loanId, UUID.randomUUID()))
                 .isInstanceOf(ResourceNotFoundException.class)
-                .hasMessage("loan.returning.non.existent");
+                .hasMessage("loan.checkin.non.existent");
 
         verify(loanRepository, atMostOnce()).findById(loanId);
     }
 
     @Test
     @DisplayName("Deve lançar ResourceConflictException quando tentar devolver um empréstimo que já foi devolvido")
-    void shouldThrowExceptionWhenLoanWasAlreadyReturned() {
+    void shouldThrowExceptionWhenLoanWasAlreadyCheckedIn() {
         // GIVEN
         UUID loanId = UUID.randomUUID();
-        Loan loanReturned = Loan.builder()
+        Loan loanCheckedIn = Loan.builder()
                 .id(loanId)
                 .returnDate(LocalDate.ofInstant(fixedInstant, ZoneOffset.UTC))
                 .build();
 
         when(loanRepository.findById(any(UUID.class)))
-                .thenReturn(Optional.of(loanReturned));
+                .thenReturn(Optional.of(loanCheckedIn));
 
         // WHEN & THEN
-        assertThatThrownBy(() -> loanService.returnBook(loanId, UUID.randomUUID()))
+        assertThatThrownBy(() -> loanService.checkInBook(loanId, UUID.randomUUID()))
                 .isInstanceOf(ResourceConflictException.class)
-                .hasMessage("loan.already.returned");
+                .hasMessage("loan.already.checked.in");
     }
 
     @Test
     @DisplayName("Deve realizar a devolução do empréstimo e retornar sucesso")
-    void shouldReturnBookSuccessfully() {
+    void shouldCheckInBookSuccessfully() {
         // GIVEN
         UUID loanId = UUID.randomUUID();
         UUID customerId = UUID.randomUUID();
@@ -229,13 +229,13 @@ public class LoanServiceTest {
         ArgumentCaptor<Loan> loanCaptor = ArgumentCaptor.forClass(Loan.class);
 
         // WHEN
-        LoanReturnResponseDTO returnResponse = loanService.returnBook(loanId, customerId);
+        LoanCheckInResponseDTO checkInResponse = loanService.checkInBook(loanId, customerId);
 
         // THEN
         verify(loanRepository).save(loanCaptor.capture());
-        Loan loanReturned = loanCaptor.getValue();
+        Loan loanCheckedIn = loanCaptor.getValue();
 
-        assertThat(loanReturned)
+        assertThat(loanCheckedIn)
                 .returns(loanId, Loan::getId)
                 .returns(customerId, Loan::getCustomerId)
                 .returns(loanDate, Loan::getLoanDate)
@@ -243,12 +243,12 @@ public class LoanServiceTest {
                 .returns(returnDate, Loan::getReturnDate)
                 .returns(loan.getBookLicense(), Loan::getBookLicense);
 
-        assertThat(returnResponse)
-                .returns(loanId, LoanReturnResponseDTO::id)
-                .returns(loanDate, LoanReturnResponseDTO::loanDate)
-                .returns(dueDateExpected, LoanReturnResponseDTO::dueDate)
-                .returns(returnDate, LoanReturnResponseDTO::returnDate)
-                .returns("Book of Test", LoanReturnResponseDTO::bookTitle);
+        assertThat(checkInResponse)
+                .returns(loanId, LoanCheckInResponseDTO::id)
+                .returns(loanDate, LoanCheckInResponseDTO::loanDate)
+                .returns(dueDateExpected, LoanCheckInResponseDTO::dueDate)
+                .returns(returnDate, LoanCheckInResponseDTO::returnDate)
+                .returns("Book of Test", LoanCheckInResponseDTO::bookTitle);
     }
 
     @Test
@@ -267,9 +267,9 @@ public class LoanServiceTest {
         when(loanRepository.findById(loanId)).thenReturn(Optional.of(loan));
 
         // WHEN & THEN
-        assertThatThrownBy(() -> loanService.returnBook(loanId, customerIdAttacker))
+        assertThatThrownBy(() -> loanService.checkInBook(loanId, customerIdAttacker))
                 .isInstanceOf(AccessDeniedException.class)
-                .hasMessage("loan.return.not-owner");
+                .hasMessage("loan.checkin.not.owner");
 
     }
 }

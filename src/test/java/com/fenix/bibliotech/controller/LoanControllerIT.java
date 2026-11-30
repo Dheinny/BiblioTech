@@ -7,15 +7,17 @@ import com.fenix.bibliotech.domain.helper.CustomerIdentifier;
 import com.fenix.bibliotech.domain.model.Book;
 import com.fenix.bibliotech.domain.model.BookLicense;
 import com.fenix.bibliotech.domain.model.Loan;
+import com.fenix.bibliotech.dto.request.LoanCheckInRequestDTO;
 import com.fenix.bibliotech.dto.request.LoanRequestDTO;
-import com.fenix.bibliotech.dto.request.LoanReturnRequestDTO;
 import com.fenix.bibliotech.factory.LoanIntegrationFactory;
 import com.fenix.bibliotech.repository.LoanRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -28,6 +30,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -41,7 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
@@ -63,6 +66,9 @@ class LoanControllerIT {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private Clock clock;
 
     @Test
     @DisplayName("Deve registrar novo empréstimo com sucesso")
@@ -117,19 +123,19 @@ class LoanControllerIT {
                 .andExpect(jsonPath("$." + expectedField).value(getMessage(errorMessageCode)));
 
         // THEN
-        assertThat(loanRepository.findAll().isEmpty());
+        assertThat(loanRepository.findAll()).isEmpty();
     }
 
     @ParameterizedTest
-    @MethodSource("com.fenix.bibliotech.controller.LoanControllerIT#notFoundBookEligibleToLoanProvider")
-    @DisplayName("Não deve deve ser possível emprestar um livro não faz parte do acervo " +
+    @EnumSource(LoanNotFoundScenario.class)
+    @DisplayName("Não deve ser possível emprestar um livro que não faz parte do acervo " +
             "(não cadastrado ou sem licenças ativas)")
     void shouldReturn404WhenBookHasNoEligibleLicensesForLoan(LoanNotFoundScenario scenario) throws Exception {
         // GIVEN
-        Map<LoanNotFoundScenario, UUID> NotFoundMap = loanFactory.createBookByNotFoundScenarioMap();
+        Map<LoanNotFoundScenario, UUID> notFoundMap = loanFactory.createBookByNotFoundScenarioMap();
 
         LoanRequestDTO loanRequest = LoanRequestDTO.builder()
-                .bookId(NotFoundMap.get(scenario))
+                .bookId(notFoundMap.get(scenario))
                 .customerName("Customer1")
                 .build();
 
@@ -144,7 +150,7 @@ class LoanControllerIT {
     }
 
     @ParameterizedTest
-    @MethodSource("com.fenix.bibliotech.controller.LoanControllerIT#bookConflictToLoanProvider")
+    @EnumSource(LoanConflictScenario.class)
     @DisplayName("Não deve permitir emprestar um livro do acervo quando " +
             "todas licenças ativas estiverem emprestadas")
     void shouldReturn409WhenBookHasAllLicensesBusy(LoanConflictScenario scenario) throws Exception {
@@ -167,54 +173,61 @@ class LoanControllerIT {
     }
 
     @Test
-    @DisplayName("Deve concluir a devolução do emprésimo com sucesso")
-    void shouldReturn200WhenReturnLoanWithSuccess() throws Exception {
+    @DisplayName("Deve concluir a devolução do empréstimo com sucesso")
+    void shouldReturn200WhenCheckInBookWithSuccess() throws Exception {
         // GIVEN
         String customerName = "Customer1";
         Book book = loanFactory.createBookBase();
         BookLicense bkLicense = loanFactory.createBookLicense(book);
         UUID customerId = CustomerIdentifier.generateId(customerName);
         Loan loan = loanFactory.createLoanFactory(customerId, bkLicense);
-        LoanReturnRequestDTO returnRequest = LoanReturnRequestDTO.builder()
+        UUID loanId = loan.getId();
+        LocalDate expectedLoanDate = loan.getLoanDate();
+        LocalDate expectedDueDate = loan.getDueDate();
+        LocalDate expectedReturnDate = LocalDate.now(clock);
+        String expectedBookTitle = book.getTitle();
+        LoanCheckInRequestDTO checkInRequest = LoanCheckInRequestDTO.builder()
                 .customerName(customerName)
                 .build();
 
         // WHEN & THEN
-        mockMvc.perform(patch(BASE_URL+"/{id}/return", loan.getId())
+        mockMvc.perform(patch(BASE_URL+"/{id}/check-in", loanId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(returnRequest)))
+                        .content(objectMapper.writeValueAsString(checkInRequest)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").isNotEmpty())
-                .andExpect(jsonPath("$.bookTitle").value(
-                        loan.getBookLicense().getBook().getTitle()))
+                .andExpect(jsonPath("$.id").value(loanId.toString()))
+                .andExpect(jsonPath("$.bookTitle").value(expectedBookTitle))
                 .andExpect(jsonPath("$.customerName").value(customerName))
-                .andExpect(jsonPath("$.loanDate").value(loan.getLoanDate().toString()))
-                .andExpect(jsonPath("$.dueDate").value(loan.getDueDate().toString()))
-                .andExpect(jsonPath("$.returnDate").value(loan.getReturnDate().toString()));
+                .andExpect(jsonPath("$.loanDate").value(expectedLoanDate.toString()))
+                .andExpect(jsonPath("$.dueDate").value(expectedDueDate.toString()))
+                .andExpect(jsonPath("$.returnDate").value(expectedReturnDate.toString()));
+
+        Loan persistedLoan = loanRepository.findById(loanId).orElseThrow();
+        assertThat(persistedLoan.getReturnDate()).isEqualTo(expectedReturnDate);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "   "})
-    @DisplayName("Não deve permitir a devolução quando o nome do cliente estiver fazio ou em branco")
-
-    void shouldReturn400WhenReturnLoanFieldsAreInvalid(String invalidCustomerName) throws Exception {
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    @DisplayName("Não deve permitir a devolução quando o nome do cliente estiver nulo, vazio ou em branco")
+    void shouldReturn400WhenCheckInBookFieldsAreInvalid(String invalidCustomerName) throws Exception {
         // GIVEN
         UUID loanId = UUID.randomUUID();
-        LoanReturnRequestDTO returnInvalidRequest = LoanReturnRequestDTO.builder()
+        LoanCheckInRequestDTO checkInInvalidRequest = LoanCheckInRequestDTO.builder()
                 .customerName(invalidCustomerName)
                 .build();
 
         // WHEN & THEN
-        mockMvc.perform(patch(BASE_URL+"/{id}/return", loanId)
+        mockMvc.perform(patch(BASE_URL+"/{id}/check-in", loanId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(returnInvalidRequest)))
+                        .content(objectMapper.writeValueAsString(checkInInvalidRequest)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.customerName").value(getMessage("customer.identification.required")));
     }
 
     @Test
     @DisplayName("Não deve permitir que um cliente devolva um empréstimo de outro cliente")
-    void shouldReturn403WhenReturningAnotherCustomerLoan() throws Exception {
+    void shouldReturn403WhenCheckingInAnotherCustomerLoan() throws Exception {
         // GIVEN
         String customerName = "Customer1";
         String ownerCustomerName = "Customer2";
@@ -222,60 +235,63 @@ class LoanControllerIT {
         BookLicense bkLicense = loanFactory.createBookLicense(book);
         UUID customerId = CustomerIdentifier.generateId(ownerCustomerName);
         Loan loan = loanFactory.createLoanFactory(customerId, bkLicense);
-        LoanReturnRequestDTO returnRequest = LoanReturnRequestDTO.builder()
+        LoanCheckInRequestDTO checkInRequest = LoanCheckInRequestDTO.builder()
                 .customerName(customerName)
                 .build();
 
-        mockMvc.perform(patch(BASE_URL+"/{id}/return", loan.getId())
+        mockMvc.perform(patch(BASE_URL+"/{id}/check-in", loan.getId())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(returnRequest)))
+                        .content(objectMapper.writeValueAsString(checkInRequest)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(HttpStatus.FORBIDDEN.value()))
                 .andExpect(jsonPath("$.message")
-                        .value(getMessage("loan.return.not-owner")));
+                        .value(getMessage("loan.checkin.not.owner")));
+
+        Loan persistedLoan = loanRepository.findById(loan.getId()).orElseThrow();
+        assertThat(persistedLoan.getReturnDate()).isNull();
     }
 
     @Test
     @DisplayName("Não deve ser possível a devolução de um empréstimo que não existe.")
-    void shouldReturn404WhenReturningNonExistentLoan() throws Exception {
+    void shouldReturn404WhenCheckingInNonExistentLoan() throws Exception {
         // GIVEN
         String customerName = "Customer1";
         UUID nonExistentLoanId = UUID.randomUUID();
-        LoanReturnRequestDTO returnRequest = LoanReturnRequestDTO.builder()
+        LoanCheckInRequestDTO checkInRequest = LoanCheckInRequestDTO.builder()
                 .customerName(customerName)
                 .build();
 
         // WHEN & THEN
-        mockMvc.perform(patch(BASE_URL+"/{id}/return", nonExistentLoanId)
+        mockMvc.perform(patch(BASE_URL+"/{id}/check-in", nonExistentLoanId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(returnRequest)))
+                        .content(objectMapper.writeValueAsString(checkInRequest)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(HttpStatus.NOT_FOUND.value()))
                 .andExpect(jsonPath("$.message")
-                        .value(getMessage("loan.returning.non.existent")));
+                        .value(getMessage("loan.checkin.non.existent")));
     }
 
     @Test
     @DisplayName("Não deve permitir devolver um empréstimo que já foi devolvido anteriormente")
-    void shouldReturn409WhenReturningAlreadyReturnedLoan() throws Exception {
+    void shouldReturn409WhenCheckingInAlreadyCheckedInLoan() throws Exception {
         // GIVEN
         String customerName = "Customer1";
         Book book = loanFactory.createBookBase();
         BookLicense bkLicense = loanFactory.createBookLicense(book);
         UUID customerId = CustomerIdentifier.generateId(customerName);
-        Loan loan = loanFactory.createLoanFactory(customerId, bkLicense);
-        loan.setReturnDate(LocalDate.now());
-        LoanReturnRequestDTO returnRequest = LoanReturnRequestDTO.builder()
+        Loan loan = loanFactory.createCheckedInLoan(customerId, bkLicense);
+
+        LoanCheckInRequestDTO checkInRequest = LoanCheckInRequestDTO.builder()
                 .customerName(customerName)
                 .build();
 
-        mockMvc.perform(patch(BASE_URL+"/{id}/return", loan.getId())
+        mockMvc.perform(patch(BASE_URL+"/{id}/check-in", loan.getId())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(returnRequest)))
+                        .content(objectMapper.writeValueAsString(checkInRequest)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(HttpStatus.CONFLICT.value()))
                 .andExpect(jsonPath("$.message")
-                        .value(getMessage("loan.already.returned")));
+                        .value(getMessage("loan.already.checked.in")));
     }
 
     private static Stream<Arguments> invalidLoanRequestProvider() {
@@ -283,28 +299,15 @@ class LoanControllerIT {
                 Arguments.of(new LoanRequestDTO(null, "Customer1"),
                         "bookId",
                         "book.id.required"),
+                Arguments.of(new LoanRequestDTO(UUID.randomUUID(), null),
+                        "customerName",
+                        "customer.identification.required"),
                 Arguments.of(new LoanRequestDTO(UUID.randomUUID(), ""),
                         "customerName",
                         "customer.identification.required"),
                 Arguments.of(new LoanRequestDTO(UUID.randomUUID(), "   "),
                         "customerName",
                         "customer.identification.required")
-        );
-    }
-
-    private static Stream<Arguments> notFoundBookEligibleToLoanProvider() {
-        return Stream.of(
-                Arguments.of(LoanNotFoundScenario.BOOK_NOT_FOUND),
-                Arguments.of(LoanNotFoundScenario.NO_LICENSES),
-                Arguments.of(LoanNotFoundScenario.INACTIVE_LICENSES)
-        );
-    }
-
-    private static Stream<Arguments> bookConflictToLoanProvider() {
-        return Stream.of(
-                Arguments.of(LoanConflictScenario.ALL_LICENSES_BUSY),
-                Arguments.of(LoanConflictScenario.MIXED_LICENSES)
-
         );
     }
 

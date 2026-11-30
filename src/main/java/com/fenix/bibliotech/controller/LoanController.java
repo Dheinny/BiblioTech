@@ -1,10 +1,10 @@
 package com.fenix.bibliotech.controller;
 
 import com.fenix.bibliotech.domain.helper.CustomerIdentifier;
+import com.fenix.bibliotech.dto.request.LoanCheckInRequestDTO;
 import com.fenix.bibliotech.dto.request.LoanRequestDTO;
-import com.fenix.bibliotech.dto.request.LoanReturnRequestDTO;
+import com.fenix.bibliotech.dto.response.LoanCheckInResponseDTO;
 import com.fenix.bibliotech.dto.response.LoanResponseDTO;
-import com.fenix.bibliotech.dto.response.LoanReturnResponseDTO;
 import com.fenix.bibliotech.service.LoanService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -34,14 +34,14 @@ public class LoanController {
         return ResponseEntity.created(uri).body(loanResponse);
     }
 
-    @PatchMapping("/{id}/return")
-    public ResponseEntity<LoanReturnResponseDTO> returnBook (@PathVariable("id") UUID loanId, @Valid @RequestBody LoanReturnRequestDTO returnRequest) {
-        UUID customerId = CustomerIdentifier.generateId(returnRequest.customerName());
+    @PatchMapping("/{id}/check-in")
+    public ResponseEntity<LoanCheckInResponseDTO> checkInBook(@PathVariable("id") UUID loanId, @Valid @RequestBody LoanCheckInRequestDTO checkInRequest) {
+        UUID customerId = CustomerIdentifier.generateId(checkInRequest.customerName());
 
-        LoanReturnResponseDTO returnResponse = loanService.returnBook(loanId, customerId)
-                .withCustomerName(returnRequest.customerName());
+        LoanCheckInResponseDTO checkInResponse = loanService.checkInBook(loanId, customerId)
+                .withCustomerName(checkInRequest.customerName());
 
-        return ResponseEntity.ok(returnResponse);
+        return ResponseEntity.ok(checkInResponse);
     }
 }
 

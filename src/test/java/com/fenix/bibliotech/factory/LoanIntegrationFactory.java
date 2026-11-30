@@ -45,6 +45,31 @@ public class LoanIntegrationFactory {
         return bkLicenseRepository.save(bkLicense);
     }
 
+    public Loan createLoanFactory(UUID customerId, BookLicense bkLicense) {
+        LocalDate loanDate = LocalDate.now();
+        Loan loan = Loan.builder()
+                .customerId(customerId)
+                .loanDate(loanDate)
+                .dueDate(loanPolicy.calculateDueDate(loanDate))
+                .bookLicense(bkLicense)
+                .build();
+
+        return loanRepository.save(loan);
+    }
+
+    public Loan createCheckedInLoan(UUID customerId, BookLicense bkLicense) {
+        LocalDate loanDate = LocalDate.now();
+        Loan loan = Loan.builder()
+                .customerId(customerId)
+                .loanDate(loanDate)
+                .dueDate(loanPolicy.calculateDueDate(loanDate))
+                .returnDate(loanDate)
+                .bookLicense(bkLicense)
+                .build();
+
+        return loanRepository.save(loan);
+    }
+
     public Map<LoanNotFoundScenario, UUID> createBookByNotFoundScenarioMap() {
         Map<LoanNotFoundScenario, UUID> bookByNotFoundScenarioMap =
                 new EnumMap<>(LoanNotFoundScenario.class);
@@ -94,9 +119,9 @@ public class LoanIntegrationFactory {
                 .customerId(CustomerIdentifier.generateId("Customer1"))
                 .loanDate(LocalDate.now())
                 .dueDate(loanPolicy.calculateDueDate(LocalDate.now()))
-                .bookLicense(bookLicenseInactive).build());
+                .bookLicense(bookLicenseBusy).build());
 
-        bookByConflictScenarioMap.put(LoanConflictScenario.MIXED_LICENSES, bookAllBusy.getId());
+        bookByConflictScenarioMap.put(LoanConflictScenario.MIXED_LICENSES, bookMixedState.getId());
         return bookByConflictScenarioMap;
     }
 

@@ -5,8 +5,8 @@ import com.fenix.bibliotech.domain.model.BookLicense;
 import com.fenix.bibliotech.domain.model.Loan;
 import com.fenix.bibliotech.domain.policy.LoanPolicy;
 import com.fenix.bibliotech.dto.request.LoanRequestDTO;
+import com.fenix.bibliotech.dto.response.LoanCheckInResponseDTO;
 import com.fenix.bibliotech.dto.response.LoanResponseDTO;
-import com.fenix.bibliotech.dto.response.LoanReturnResponseDTO;
 import com.fenix.bibliotech.exception.AccessDeniedException;
 import com.fenix.bibliotech.exception.ResourceConflictException;
 import com.fenix.bibliotech.exception.ResourceNotFoundException;
@@ -62,22 +62,23 @@ public class LoanService {
 
     }
 
-    public LoanReturnResponseDTO returnBook(UUID loanID, UUID customerID) {
+    @Transactional
+    public LoanCheckInResponseDTO checkInBook(UUID loanID, UUID customerID) {
         Loan loan = loanRepository.findById(loanID)
-                .orElseThrow(() -> new ResourceNotFoundException("loan.returning.non.existent", loanID));
+                .orElseThrow(() -> new ResourceNotFoundException("loan.checkin.non.existent", loanID));
 
         if (loan.getReturnDate() != null) {
-            throw new ResourceConflictException("loan.already.returned");
+            throw new ResourceConflictException("loan.already.checked.in");
         }
 
         if (!loan.getCustomerId().equals(customerID)) {
-            throw new AccessDeniedException(("loan.return.not-owner"));
+            throw new AccessDeniedException("loan.checkin.not.owner");
         }
         loan.setReturnDate(LocalDate.now(clock));
 
         loanRepository.save(loan);
 
-        return LoanReturnResponseDTO.builder()
+        return LoanCheckInResponseDTO.builder()
                 .id(loan.getId())
                 .bookTitle(loan.getBookLicense().getBook().getTitle())
                 .loanDate(loan.getLoanDate())
