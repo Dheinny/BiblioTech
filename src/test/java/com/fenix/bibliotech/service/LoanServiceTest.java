@@ -5,7 +5,9 @@ import com.fenix.bibliotech.domain.model.BookLicense;
 import com.fenix.bibliotech.domain.model.Loan;
 import com.fenix.bibliotech.domain.policy.LoanPolicy;
 import com.fenix.bibliotech.dto.request.LoanRequestDTO;
+import com.fenix.bibliotech.dto.response.LoanCheckInResponseDTO;
 import com.fenix.bibliotech.dto.response.LoanResponseDTO;
+import com.fenix.bibliotech.exception.AccessDeniedException;
 import com.fenix.bibliotech.exception.ResourceConflictException;
 import com.fenix.bibliotech.exception.ResourceNotFoundException;
 import com.fenix.bibliotech.mapper.LoanMapper;
@@ -52,6 +54,7 @@ public class LoanServiceTest {
     private LoanRequestDTO requestDTO;
     private UUID bookId;
 
+
     @Mock
     private Clock clock;
 
@@ -84,7 +87,7 @@ public class LoanServiceTest {
     }
 
     @Test
-    @DisplayName("Deve lançar ResourceNotFoundException quando não houver licença disponível")
+    @DisplayName("Deve lançar ResourceConflictException quando não houver licença disponível")
     void shouldThrowExceptionWhenNoLicenseIsAvailable() {
         // GIVEN
         when(bookLicenseRepository.countByBookIdAndActiveTrue(bookId))
@@ -103,15 +106,15 @@ public class LoanServiceTest {
 
     @Test
     @DisplayName("Deve realizar o empréstimo com sucesso quando os dados forem válidos")
-    void shouldCreateLoanSuccessfuly() {
+    void shouldCreateLoanSuccessfully() {
         // GIVEN
         LocalDate loanDateExpected = LocalDate.ofInstant(fixedInstant, ZoneOffset.UTC);
         LocalDate dueDateExpected = loanDateExpected.plusDays(14);
 
-        UUID licenseID = UUID.randomUUID();
+        UUID licenseId = UUID.randomUUID();
         String licenseCode = "COD1";
         BookLicense license = BookLicense.builder()
-                .id(licenseID)
+                .id(licenseId)
                 .licenseCode(licenseCode)
                 .book(Book.builder().id(bookId).title("Livro1").build())
                 .build();
@@ -152,12 +155,121 @@ public class LoanServiceTest {
                 .returns(dueDateExpected, Loan::getDueDate)
                 .returns(customerIdExpected, Loan::getCustomerId)
                 .extracting(Loan::getBookLicense)
-                .returns(licenseID, BookLicense::getId)
+                .returns(licenseId, BookLicense::getId)
                 .returns(bookId, bkLicense -> bkLicense.getBook().getId());
 
         assertThat(loanResponse)
                 .usingRecursiveComparison()
                 .ignoringFields("id")
                 .isEqualTo(responseExpected);
+    }
+
+    @Test
+    @DisplayName("Deve lançar ResourceNotFoundException quando tentar devolver um empréstimo que não existe")
+    void shouldThrowExceptionWhenCheckingInNonExistentLoan() {
+        // GIVEN
+        UUID loanId = UUID.randomUUID();
+        when(loanRepository.findById(loanId))
+                .thenReturn(Optional.empty());
+
+        // WHEN & THEN
+        assertThatThrownBy(() -> loanService.checkInBook(loanId, UUID.randomUUID()))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessage("loan.checkin.non.existent");
+
+        verify(loanRepository, atMostOnce()).findById(loanId);
+    }
+
+    @Test
+    @DisplayName("Deve lançar ResourceConflictException quando tentar devolver um empréstimo que já foi devolvido")
+    void shouldThrowExceptionWhenLoanWasAlreadyCheckedIn() {
+        // GIVEN
+        UUID loanId = UUID.randomUUID();
+        Loan loanCheckedIn = Loan.builder()
+                .id(loanId)
+                .returnDate(LocalDate.ofInstant(fixedInstant, ZoneOffset.UTC))
+                .build();
+
+        when(loanRepository.findById(any(UUID.class)))
+                .thenReturn(Optional.of(loanCheckedIn));
+
+        // WHEN & THEN
+        assertThatThrownBy(() -> loanService.checkInBook(loanId, UUID.randomUUID()))
+                .isInstanceOf(ResourceConflictException.class)
+                .hasMessage("loan.already.checked.in");
+    }
+
+    @Test
+    @DisplayName("Deve realizar a devolução do empréstimo e retornar sucesso")
+    void shouldCheckInBookSuccessfully() {
+        // GIVEN
+        UUID loanId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+
+        LocalDate returnDate = LocalDate.ofInstant(fixedInstant, ZoneOffset.UTC);
+        LocalDate loanDate = returnDate.minusDays(13);
+        LocalDate dueDateExpected = loanDate.plusDays(14);
+
+        Loan loan = Loan.builder()
+                .id(loanId)
+                .customerId(customerId)
+                .loanDate(loanDate)
+                .dueDate(dueDateExpected)
+                .bookLicense(BookLicense.builder().id(UUID.randomUUID())
+                        .licenseCode("COD1")
+                        .book(Book.builder().id(UUID.randomUUID())
+                                .title("Book of Test").build())
+                        .build())
+                .build();
+
+        when(loanRepository.findById(loanId)).thenReturn(Optional.of(loan));
+        when(loanRepository.save(any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        ArgumentCaptor<Loan> loanCaptor = ArgumentCaptor.forClass(Loan.class);
+
+        // WHEN
+        LoanCheckInResponseDTO checkInResponse = loanService.checkInBook(loanId, customerId);
+
+        // THEN
+        verify(loanRepository).save(loanCaptor.capture());
+        Loan loanCheckedIn = loanCaptor.getValue();
+
+        assertThat(loanCheckedIn)
+                .returns(loanId, Loan::getId)
+                .returns(customerId, Loan::getCustomerId)
+                .returns(loanDate, Loan::getLoanDate)
+                .returns(dueDateExpected, Loan::getDueDate)
+                .returns(returnDate, Loan::getReturnDate)
+                .returns(loan.getBookLicense(), Loan::getBookLicense);
+
+        assertThat(checkInResponse)
+                .returns(loanId, LoanCheckInResponseDTO::id)
+                .returns(loanDate, LoanCheckInResponseDTO::loanDate)
+                .returns(dueDateExpected, LoanCheckInResponseDTO::dueDate)
+                .returns(returnDate, LoanCheckInResponseDTO::returnDate)
+                .returns("Book of Test", LoanCheckInResponseDTO::bookTitle);
+    }
+
+    @Test
+    @DisplayName("Deve retornar AccessDeniedException quando o cliente tenta devolver um emprestimo que não percence a ele")
+    void shouldThrowExceptionWhenCustomerIsNotTheLoanOwner() {
+        // WHEN
+        UUID loanId = UUID.randomUUID();
+        UUID customerIdOwner = UUID.randomUUID();
+        UUID customerIdAttacker = UUID.randomUUID();
+
+        Loan loan = Loan.builder()
+                .id(loanId)
+                .customerId(customerIdOwner)
+                .build();
+
+        when(loanRepository.findById(loanId)).thenReturn(Optional.of(loan));
+
+        // WHEN & THEN
+        assertThatThrownBy(() -> loanService.checkInBook(loanId, customerIdAttacker))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessage("loan.checkin.not.owner");
+
     }
 }
