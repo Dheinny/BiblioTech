@@ -1,11 +1,13 @@
 package com.fenix.bibliotech.repository;
 
+import com.fenix.bibliotech.config.TestcontainersConfiguration;
 import com.fenix.bibliotech.domain.model.Book;
 import com.fenix.bibliotech.domain.model.BookLicense;
 import com.fenix.bibliotech.factory.BookLicenseRepositoryFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
@@ -14,9 +16,10 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DataJpaTest
+@DataJpaTest(showSql = false)
 @ActiveProfiles("test")
-@Import(BookLicenseRepositoryFactory.class)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import({BookLicenseRepositoryFactory.class, TestcontainersConfiguration.class})
 public class BookLicenseRepositoryTest {
 
     @Autowired
@@ -134,14 +137,15 @@ public class BookLicenseRepositoryTest {
         // Arrange
         Book book = bookFactory.createBookBase();
         BookLicense licenseFree1 = bookFactory.createLicenseWithLoanReturned(book);
-        bookFactory.createLicenseWithLoanReturned(book, "LIC2");
+        var licenseFree2 = bookFactory.createLicenseWithLoanReturned(book, "LIC2");
 
         // Act
         Optional<BookLicense> blFound = repository.findAvailableLicense(book.getId());
 
         // Assert
         assertThat(blFound).isPresent().get()
-                .hasFieldOrPropertyWithValue("id", licenseFree1.getId());
+                .extracting(BookLicense::getId)
+                .isIn(licenseFree1.getId(), licenseFree2.getId());
     }
 
     @Test

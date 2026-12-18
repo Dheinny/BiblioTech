@@ -1,6 +1,7 @@
 package com.fenix.bibliotech.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fenix.bibliotech.config.TestcontainersConfiguration;
 import com.fenix.bibliotech.domain.constant.LoanConflictScenario;
 import com.fenix.bibliotech.domain.constant.LoanNotFoundScenario;
 import com.fenix.bibliotech.domain.helper.CustomerIdentifier;
@@ -48,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-@Import(LoanIntegrationFactory.class)
+@Import({LoanIntegrationFactory.class, TestcontainersConfiguration.class})
 class LoanControllerIT {
     private static final String BASE_URL = "/api/v1/loans";
 
