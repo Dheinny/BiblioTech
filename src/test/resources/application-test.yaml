@@ -1,10 +1,16 @@
 spring:
-  datasource:
-    url: jdbc:h2:mem:testedb;DB_CLOSE_DELAY=-1
-    driver-class-name: org.h2.Driver
-    username: sa
-    password:
+  flyway:
+    enabled: true
   jpa:
     hibernate:
-      ddl-auto: create-drop
-    show-sql: true
+      ddl-auto: validate
+  output:
+    ansi:
+      enabled: ALWAYS
+
+logging:
+  level:
+    org.hibernate.SQL: DEBUG
+    org.hibernate.orm.jdbc.bind: TRACE
+  pattern:
+    console: "%clr(%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX}){faint} %clr(%5p) %clr(${PID:- }){magenta} %clr(---){faint} %clr([${spring.application.name:-application}] [%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(:){faint}%n    %m%n%wEx"
